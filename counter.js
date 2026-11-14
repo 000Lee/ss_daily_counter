@@ -375,11 +375,24 @@
   }
 
   // ───────────────────────── 카운팅 ─────────────────────────
-  function weightOf(line) {
-    if (line.isGrey) return 0;      // 부도
-    if (line.strike) return 0.5;    // 반부도(검정 취소선)
-    return 1;
+  /** 부도 판정. 이름 앞 '/' = 회복기 환자, 없으면 비회복기.
+   *  회복기:   회색+취소선 = 부도(0) / 검정(비회색)+취소선 = 앞반부도(0.5) / 회색(취소선 없음) = 뒷반부도(0.5)
+   *  비회복기: 회색 = 부도(0). 반부도 개념 없음 → 비회복기에 취소선만 있으면 '판독주의'로 표시하고 0.5로 센다
+   *  반환: {w, label}
+   */
+  function weightOf(line, isRecovery) {
+    const grey = line.isGrey, strike = line.strike;
+    if (isRecovery) {
+      if (grey && strike) return { w: 0, label: '부도' };
+      if (strike) return { w: 0.5, label: '앞반부도' };
+      if (grey) return { w: 0.5, label: '뒷반부도' };
+      return { w: 1, label: '' };
+    }
+    if (grey) return { w: 0, label: '부도' };
+    if (strike) return { w: 0.5, label: '취소선?', odd: true };
+    return { w: 1, label: '' };
   }
+  function isRecoveryLine(line) { return /^\s*\*?\s*\//.test(line.text) || /^\s*\/\s*\*/.test(line.text); }
 
   /**
    * schedules: interpretSchedule 결과 배열(여러 팀)
@@ -403,7 +416,7 @@
       const items = [];
       for (const ln of cellToLines(cell)) {
         const c = classifyLine(ln, cfg, 'fes');
-        if (c.type === 'patient') items.push({ ...c, weight: weightOf(ln), src: `${team}팀 ${col.letter}${row.row}` });
+        if (c.type === 'patient') { const wo = weightOf(ln, isRecoveryLine(ln)); items.push({ ...c, weight: wo.w, wlabel: wo.label, src: `${team}팀 ${col.letter}${row.row}` }); }
       }
       return { missing: false, items, ref: `${team}팀 ${col.letter}${row.row}`, empty: !cell };
     }
@@ -425,19 +438,22 @@
           const ctx = { hasEquipment: lines.some(l => isEquipmentLine(l, cfg)) };
           for (const ln of lines) {
             const c = classifyLine(ln, cfg, 'therapist', ctx);
-            const w = weightOf(ln);
-            const out = { text: ln.text, color: ln.color, isGrey: ln.isGrey, strike: ln.strike, type: c.type, weight: w, tag: '' };
+            const rec = isRecoveryLine(ln);
+            const wo = weightOf(ln, rec);
+            const w = wo.w;
+            const out = { text: ln.text, color: ln.color, isGrey: ln.isGrey, strike: ln.strike, type: c.type, weight: w, wlabel: wo.label, recovery: rec, tag: '' };
+            if (wo.odd && c.type === 'patient') warnings.push(`${col.name} ${entry.ref}: "${ln.text}" 비회복기인데 취소선 — 0.5로 처리, 확인 필요`);
             if (c.type === 'patient') {
               out.name = c.name; out.code = c.code; out.dup = c.dup; out.kind = c.kind; out.known = c.known;
               if (c.kind === 'one') {
-                out.tag = w === 0 ? '부도' : (w === 0.5 ? '1:1 ½' : '1:1');
+                out.tag = w === 0 ? '부도' : (w === 0.5 ? `1:1 ½ ${wo.label}` : '1:1');
                 if (c.isFesOne) out.tag += ' F';
                 if (!c.known && w > 0) { out.tag += ' 기타'; out.other = true; }
                 if (c.shortName && w > 0) { out.odd = true; }
                 entry.one += w;
                 if (!excluded) { th.one += w; if (out.other) th.oneOther += w; if (c.isFesOne) th.oneFes += w; }
               } else {
-                out.tag = w === 0 ? '부도' : (w === 0.5 ? '1:다 ½' : '1:다');
+                out.tag = w === 0 ? '부도' : (w === 0.5 ? `1:다 ½ ${wo.label}` : '1:다');
                 if (!c.known && w > 0) { out.tag += ' 기타'; out.other = true; }
                 entry.group += w;
                 if (!excluded) { th.group += w; if (out.other) th.groupOther += w; }
@@ -445,10 +461,11 @@
             } else if (c.type === 'fes') {
               out.fes = [];
               if (w === 0) { out.tag = 'FES 부도'; }
+              else if (w === 0.5) { out.tag = `FES ½ ${wo.label}`; }
               else {
                 for (const tk of c.tokens) {
                   const res = fesPatients(tk.team, tk.slot, row.time);
-                  const f = { key: `FES${tk.key}`, missing: res.missing, detail: res.detail, ref: res.ref, items: res.items.map(it => ({ name: it.name, dup: it.dup, weight: it.weight * w, isGrey: it.line.isGrey, strike: it.line.strike })) };
+                  const f = { key: `FES${tk.key}`, missing: res.missing, detail: res.detail, ref: res.ref, items: res.items.map(it => ({ name: it.name, dup: it.dup, weight: it.weight * w, isGrey: it.line.isGrey, strike: it.line.strike, wlabel: it.wlabel })) };
                   const sum = f.items.reduce((a, b) => a + b.weight, 0);
                   f.sum = sum;
                   entry.group += sum;

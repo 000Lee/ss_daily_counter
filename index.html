@@ -22,7 +22,9 @@
   #drop.over { border-color:var(--one); background:#eef4ff; }
   ul.files { list-style:none; padding:0; margin:10px 0 0; display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:6px; }
   ul.files li { border:1px solid var(--line); border-radius:6px; padding:6px 10px; font-size:12.5px; display:flex; justify-content:space-between; gap:8px; }
-  ul.files li .meta { color:var(--muted); }
+  ul.files li .meta { color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; }
+  ul.files li .x { border:none; background:none; color:var(--muted); font-size:15px; line-height:1; padding:0 2px; cursor:pointer; }
+  ul.files li .x:hover { color:var(--bad); }
   ul.files li.err { border-color:var(--bad); color:var(--bad); }
   details summary { cursor:pointer; font-weight:600; }
   .cfg label { display:block; margin:8px 0 2px; font-size:12.5px; color:var(--muted); }
@@ -50,7 +52,8 @@
   .cellin { display:flex; flex-direction:column; min-height:46px; }
   .lines { padding:4px 6px 2px; flex:1; }
   .ln { line-height:1.35; white-space:nowrap; }
-  .ln.grey { color:var(--grey) !important; text-decoration:line-through; }
+  .ln.grey { color:var(--grey) !important; }
+  .ln.grey.strike { text-decoration:line-through; }
   .ln.strike { text-decoration:line-through; }
   .ln.note { color:var(--muted); font-size:11px; }
   .ln .tag { font-size:10px; padding:0 4px; border-radius:3px; margin-left:4px; vertical-align:middle; background:#eef2ff; color:var(--one); }
@@ -59,8 +62,9 @@
   .ln .tag.other { background:#fef3c7; color:var(--warn); }
   .fes { margin:2px 0 2px 8px; font-size:11px; color:var(--grp); }
   .fes .ref { color:var(--muted); }
-  .fes .nm.grey { color:var(--grey); text-decoration:line-through; }
-  .fes .nm.half { text-decoration:line-through; }
+  .fes .nm.grey { color:var(--grey); }
+  .fes .nm.strike { text-decoration:line-through; }
+  .fes .nm .h { font-size:9px; color:var(--muted); }
   .fes.missing { color:var(--bad); }
   .badges { display:flex; justify-content:space-between; font-size:11px; font-weight:700; padding:2px 6px; border-top:1px dashed #e5e7eb; }
   .badges .b1 { color:var(--one); } .badges .b2 { color:var(--grp); }
@@ -111,8 +115,10 @@
     <div class="legend">
       <span><b style="color:var(--one)">왼쪽 숫자</b> = 1대1</span>
       <span><b style="color:var(--grp)">오른쪽 숫자</b> = 1대다</span>
-      <span><s style="color:var(--grey)">회색 취소선</s> = 부도(0)</span>
-      <span><s>검정 취소선</s> = 반부도(0.5)</span>
+      <span><b>/</b>이름 = 회복기, 없으면 비회복기</span>
+      <span><s style="color:var(--grey)">회색+취소선</s> = 회복기 부도(0)</span>
+      <span><s>검정+취소선</s> = 회복기 앞반부도(0.5)</span>
+      <span><span style="color:var(--grey)">회색</span> = 회복기 뒷반부도(0.5) / 비회복기 부도(0)</span>
       <span><span class="tag other" style="background:#fef3c7;color:var(--warn);padding:0 4px;border-radius:3px">기타</span> = 코드 미확인(1대1로 계산)</span>
       <span><span style="background:#eef2ff;color:var(--one);padding:0 4px;border-radius:3px">F</span> = 1대1 FES</span>
     </div>
@@ -175,7 +181,13 @@
     const ul = $('fileList'); ul.innerHTML = '';
     for (const s of state.schedules) {
       const li = document.createElement('li');
-      li.innerHTML = `<span><b>${s.team}팀</b> ${esc(s.dateText)}</span><span class="meta">${esc(s.filename)}</span>`;
+      li.innerHTML = `<span><b>${s.team}팀</b> ${esc(s.dateText)}</span><span class="meta" title="${esc(s.filename)}">${esc(s.filename)}</span><button class="x" title="이 파일 제거">×</button>`;
+      li.querySelector('.x').addEventListener('click', () => {
+        state.schedules = state.schedules.filter(x => x !== s);
+        delete state.columnOverrides; state.columnOverrides = {};
+        renderFiles();
+        if (state.result) { state.result = null; $('summaryCard').hidden = true; $('gridCard').hidden = true; $('colToggles').innerHTML = ''; }
+      });
       ul.appendChild(li);
     }
     for (const e of state.errors) {
@@ -259,7 +271,7 @@
     if (!c || !c.lines.length) return `<div class="cellin"><div class="lines"></div><div class="badges"><span class="zero">0</span><span class="zero">0</span></div></div>`;
     let s = '<div class="cellin"><div class="lines">';
     for (const l of c.lines) {
-      const cls = ['ln']; if (l.isGrey) cls.push('grey'); else if (l.strike) cls.push('strike'); if (l.type === 'note') cls.push('note');
+      const cls = ['ln']; if (l.isGrey) cls.push('grey'); if (l.strike) cls.push('strike'); if (l.type === 'note') cls.push('note');
       const color = l.isGrey ? '' : `style="color:${l.color}"`;
       let tag = '';
       if (l.tag) {
@@ -270,7 +282,7 @@
       if (l.fes) {
         for (const f of l.fes) {
           if (f.missing) { s += `<div class="fes missing">↳ ${esc(f.key)} → ${esc(f.detail || '파일 없음')}</div>`; continue; }
-          const names = f.items.length ? f.items.map(it => `<span class="nm ${it.isGrey ? 'grey' : (it.strike ? 'half' : '')}">${esc(it.name + (it.dup || ''))}</span>`).join(', ') : '<span class="ref">빈칸</span>';
+          const names = f.items.length ? f.items.map(it => `<span class="nm ${it.isGrey ? 'grey' : ''} ${it.strike ? 'strike' : ''}">${esc(it.name + (it.dup || ''))}${it.weight > 0 && it.weight < 1 ? `<span class="h">½${esc(it.wlabel || '')}</span>` : ''}</span>`).join(', ') : '<span class="ref">빈칸</span>';
           s += `<div class="fes">↳ ${esc(f.key)} <span class="ref">(${esc(f.ref)})</span> → ${names} <b>${fmt(f.sum)}</b></div>`;
         }
       }
