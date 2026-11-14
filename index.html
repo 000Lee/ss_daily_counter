@@ -37,6 +37,10 @@
   table.sum th { background:#f1f3f6; } table.sum td:first-child, table.sum th:first-child { text-align:left; }
   table.sum tr.ex td { color:var(--grey); }
   table.sum tr.total td { font-weight:700; background:#fafafa; }
+  table.sum td .n { display:inline-block; min-width:2ch; }
+  table.sum td .sub { display:inline-block; margin-right:6px; font-size:10.5px; font-weight:400; padding:0 5px; border-radius:3px; vertical-align:middle; cursor:help; }
+  table.sum td .sub.other { background:#fef3c7; color:var(--warn); }
+  table.sum td .sub.fes { background:#eef2ff; color:var(--one); }
   /* 시간표 */
   .gridwrap { overflow:auto; max-height:78vh; border:1px solid var(--line); border-radius:8px; background:#fff; }
   table.grid { border-collapse:separate; border-spacing:0; font-size:12px; }
@@ -71,6 +75,8 @@
   .badges .zero { color:#d1d5db; font-weight:400; }
   table.grid tfoot td { background:#f1f3f6; font-weight:700; font-size:12px; padding:6px; text-align:center; position:sticky; bottom:0; }
   table.grid tfoot td .b1 { color:var(--one); } table.grid tfoot td .b2 { color:var(--grp); }
+  .foot-sub { font-size:10px; font-weight:400; padding:0 4px; border-radius:3px; }
+  .foot-sub.other { background:#fef3c7; color:var(--warn); } .foot-sub.fes { background:#eef2ff; color:var(--one); }
   .legend { font-size:12px; color:var(--muted); margin-top:8px; display:flex; gap:14px; flex-wrap:wrap; }
 </style>
 </head>
@@ -119,8 +125,8 @@
       <span><s style="color:var(--grey)">회색+취소선</s> = 회복기 부도(0)</span>
       <span><s>검정+취소선</s> = 회복기 앞반부도(0.5)</span>
       <span><span style="color:var(--grey)">회색</span> = 회복기 뒷반부도(0.5) / 비회복기 부도(0)</span>
-      <span><span class="tag other" style="background:#fef3c7;color:var(--warn);padding:0 4px;border-radius:3px">기타</span> = 코드 미확인(1대1로 계산)</span>
-      <span><span style="background:#eef2ff;color:var(--one);padding:0 4px;border-radius:3px">F</span> = 1대1 FES</span>
+      <span><span class="tag other" style="background:#fef3c7;color:var(--warn);padding:0 4px;border-radius:3px">기타 N</span> = 그중 N건이 코드 미확인(장비·평가 등). 1대1 숫자에 이미 포함</span>
+      <span><span style="background:#eef2ff;color:var(--one);padding:0 4px;border-radius:3px">F N</span> = 그중 N건이 1대1 FES. 1대1 숫자에 이미 포함</span>
     </div>
   </section>
 
@@ -228,20 +234,33 @@
   }
 
   const fmt = n => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+  // 1대1 칸: 총수 + 그중 기타/F 내역 배지 (내역은 총수에 이미 포함)
+  // 배지를 숫자 왼쪽에 두어 숫자 열이 오른쪽 정렬로 가지런히 유지되게 함
+  function oneCell(total, other, fes) {
+    let s = '';
+    if (other) s += `<span class="sub other" title="1대1 ${fmt(total)}건 중 ${fmt(other)}건은 코드 미확인(장비·평가 등) — 포함된 숫자입니다">기타 ${fmt(other)}</span>`;
+    if (fes) s += `<span class="sub fes" title="1대1 ${fmt(total)}건 중 ${fmt(fes)}건은 1대1 FES — 포함된 숫자입니다">F ${fmt(fes)}</span>`;
+    return s + `<span class="n">${fmt(total)}</span>`;
+  }
+  function groupCell(total, other) {
+    let s = '';
+    if (other) s += `<span class="sub other" title="1대다 ${fmt(total)}건 중 ${fmt(other)}건은 미확인 접두 알파벳 — 포함된 숫자입니다">기타 ${fmt(other)}</span>`;
+    return s + `<span class="n">${fmt(total)}</span>`;
+  }
 
   function renderSummary() {
     const r = state.result;
     $('summaryCard').hidden = false;
     $('summaryTitle').textContent = `${r.target.team}팀 · ${r.target.dateText}`;
     const t = $('sumTable');
-    let html = '<tr><th>치료사</th><th>1대1</th><th>1대다</th><th>합계</th><th>기타(1대1)</th><th>F(1대1)</th><th>비고</th></tr>';
-    let T1 = 0, T2 = 0;
+    let html = '<tr><th>치료사</th><th>1대1</th><th>1대다</th><th>합계</th><th>비고</th></tr>';
+    let T1 = 0, T2 = 0, TO = 0, TF = 0, TG = 0;
     for (const th of r.therapists) {
-      if (th.excluded) { html += `<tr class="ex"><td>${esc(th.name)}</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>${esc(th.excludeReason)}</td></tr>`; continue; }
-      T1 += th.one; T2 += th.group;
-      html += `<tr><td>${esc(th.name)}</td><td>${fmt(th.one)}</td><td>${fmt(th.group)}</td><td>${fmt(th.one + th.group)}</td><td>${th.oneOther ? fmt(th.oneOther) : ''}</td><td>${th.oneFes ? fmt(th.oneFes) : ''}</td><td>${th.groupOther ? '1대다 미확인 접두 ' + fmt(th.groupOther) : ''}</td></tr>`;
+      if (th.excluded) { html += `<tr class="ex"><td>${esc(th.name)}</td><td>-</td><td>-</td><td>-</td><td>${esc(th.excludeReason)}</td></tr>`; continue; }
+      T1 += th.one; T2 += th.group; TO += th.oneOther; TF += th.oneFes; TG += th.groupOther;
+      html += `<tr><td>${esc(th.name)}</td><td>${oneCell(th.one, th.oneOther, th.oneFes)}</td><td>${groupCell(th.group, th.groupOther)}</td><td>${fmt(th.one + th.group)}</td><td></td></tr>`;
     }
-    html += `<tr class="total"><td>합계</td><td>${fmt(T1)}</td><td>${fmt(T2)}</td><td>${fmt(T1 + T2)}</td><td></td><td></td><td></td></tr>`;
+    html += `<tr class="total"><td>합계</td><td>${oneCell(T1, TO, TF)}</td><td>${groupCell(T2, TG)}</td><td>${fmt(T1 + T2)}</td><td></td></tr>`;
     t.innerHTML = html;
     $('warnings').innerHTML = r.warnings.length ? '⚠ ' + r.warnings.map(esc).join('<br>⚠ ') : '';
   }
@@ -262,7 +281,7 @@
       html += '</tr>';
     });
     html += '</tbody><tfoot><tr><td>합계</td>';
-    for (const th of ths) html += `<td>${th.excluded ? '-' : `<span class="b1">${fmt(th.one)}</span> / <span class="b2">${fmt(th.group)}</span>`}</td>`;
+    for (const th of ths) html += `<td>${th.excluded ? '-' : `<span class="b1">${fmt(th.one)}</span> / <span class="b2">${fmt(th.group)}</span>${th.oneOther ? `<br><span class="foot-sub other">기타 ${fmt(th.oneOther)}</span>` : ''}${th.oneFes ? `<br><span class="foot-sub fes">F ${fmt(th.oneFes)}</span>` : ''}`}</td>`;
     html += '</tr></tfoot>';
     $('gridTable').innerHTML = html;
   }
@@ -295,8 +314,8 @@
 
   $('copyBtn').addEventListener('click', () => {
     const r = state.result; if (!r) return;
-    const rows = [['치료사', '1대1', '1대다', '합계']];
-    for (const th of r.therapists) if (!th.excluded) rows.push([th.name, fmt(th.one), fmt(th.group), fmt(th.one + th.group)]);
+    const rows = [['치료사', '1대1', '1대다', '합계', '1대1 중 기타', '1대1 중 F']];
+    for (const th of r.therapists) if (!th.excluded) rows.push([th.name, fmt(th.one), fmt(th.group), fmt(th.one + th.group), th.oneOther ? fmt(th.oneOther) : '', th.oneFes ? fmt(th.oneFes) : '']);
     navigator.clipboard.writeText(rows.map(x => x.join('\t')).join('\n')).then(() => { $('copyBtn').textContent = '복사됨'; setTimeout(() => $('copyBtn').textContent = '요약 복사 (TSV)', 1500); });
   });
 
