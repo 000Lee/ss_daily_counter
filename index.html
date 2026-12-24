@@ -392,7 +392,7 @@
     if (!refs.length) { $('refNote').innerHTML = target.kind === 'OT' ? 'OT는 타팀 파일 없이 이 팀 파일만으로 계산합니다.' : '이 시간표는 타팀 FES를 참조하지 않습니다.'; return; }
     const parts = refs.map(t => state.files.has(keyOf(target.dateKey, target.kind, t)) ? `<span class="ok">${t}팀 ✓</span>` : `<span class="no">${t}팀 ✗ 파일 없음</span>`);
     const miss = parts.some(p => p.includes('no'));
-    $('refNote').innerHTML = '이 시간표가 FES로 참조하는 팀: ' + parts.join(' · ') + (miss ? ' — <span class="no">없는 팀의 FES 칸은 0으로 계산됩니다. 같은 날짜 파일을 추가로 올려주세요.</span>' : '');
+    $('refNote').innerHTML = '이 시간표가 FES로 참조하는 팀: ' + parts.join(' · ') + (miss ? ' — <span class="no">없는 팀의 FES 칸은 0으로 계산됩니다. 같은 날짜의 그 팀 PT 파일을 추가로 올려주세요.</span>' : '');
   }
 
   function renderColToggles(key) {

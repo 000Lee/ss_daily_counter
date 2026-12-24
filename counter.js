@@ -7,7 +7,7 @@
   // ───────────────────────── 설정(사용자가 UI에서 수정 가능) ─────────────────────────
   const DEFAULTS = {
     // 1대다 접두 알파벳. 이 외의 접두 알파벳도 1대다로 처리하되 '기타 1대다'로 표시
-    groupPrefixes: ['G', 'M'],
+    groupPrefixes: ['G', 'M', 'F'], // F = 낮병동의 FES 환자 표기 (F홍길동)
     // 확정 1대1 치료코드(접미). 그 외 접미/코드없음 → 1대1 '기타'
     oneCodes: ['N', 'G', 'M', 'Z', 'F'],
     // 장비·평가·주석으로 간주해 환자로 세지 않는 단어(부분 일치)
@@ -446,13 +446,21 @@
       });
     }
     lines.push(cur);
-    return lines.map(l => {
+    // 'F홍길동,F김철수' 처럼 쉼표로 이어 쓴 이름들은 한 명씩 나눈다 (낮병동)
+    const split = [];
+    for (const l of lines) {
+      const parts = l.text.split(/[,，]+\.?/).map(x => x.trim()).filter(Boolean);
+      if (parts.length > 1 && parts.every(p => /^[*\/]?[A-Z]?[가-힣]{2,5}[A-Z]{0,2}$/.test(p))) parts.forEach(p => split.push({ text: p, fonts: l.fonts }));
+      else split.push(l);
+    }
+    return split.map(l => {
       const f = l.fonts[0] || cell.cellFont;
       return { text: l.text.trim(), raw: l.text, color: f.color, isGrey: l.fonts.length ? l.fonts.every(x => x.isGrey) : f.isGrey, strike: l.fonts.length ? l.fonts.every(x => x.strike) : f.strike };
     }).filter(l => l.text.length > 0);
   }
 
   // ───────────────────────── 라인 해석 ─────────────────────────
+  const FES_TOKEN_RE = /FES\s*(\d+)\s*-\s*(\d)(?:\s*[,.]\s*(\d)(?!\d))?/g;
   const NAME_RE = /^([A-Z]?)([가-힣]{2,5})([A-Z]{0,2})$/; // 접두1 + 이름(2~5자, 5자 외국인 한글표기 포함) + 접미0~2
   // 장비·주석 단어 판정: 영문 포함 단어는 부분일치, 한글 단어는 '단어로 시작하고 바로 뒤에 한글이 없을 때'(이름 오인 방지)
   function isIgnoredBy(core, w) {
@@ -462,7 +470,7 @@
     const next = core.charAt(w.length);
     return !/[가-힣]/.test(next);
   }
-  function stripMarks(s) { return s.replace(/^\s*\d{3,4}\s+(?=[*\/가-힣A-Z])/, '').replace(/^[*\/\s]+/, '').replace(/^낮\s+/, '').replace(/[,，]+$/, '').trim(); } // '*낮 홍길동' = 낮병동 환자 표시
+  function stripMarks(s) { return s.replace(/^\s*\d{3,4}\s+(?=[*\/가-힣A-Z])/, '').replace(/^[*\/\s,，]+/, '').replace(/^낮\s+/, '').replace(/[,，]+$/, '').trim(); } // '*낮 홍길동' = 낮병동 환자 표시
 
   // 외국인 이름(영문): 'ALEX N'(접미 코드), 'G ALEX'(접두 1대다), 'ALEX'
   const LATIN_RE = /^(?:([A-Z])\s+)?([A-Za-z]{3,})(?:\s+([A-Z]{1,2}))?$/;
@@ -518,11 +526,13 @@
     // mode: 'therapist' | 'fes'(FES열: 이름만, 전부 환자)   ctx.hasEquipment: 같은 칸에 장비명 줄이 있음
     ctx = ctx || {};
     const text = line.text;
-    const fesTokens = Array.from(text.matchAll(/FES\s*(\d+)\s*-\s*(\d)/g)).map(m => ({ team: parseInt(m[1], 10), slot: parseInt(m[2], 10), key: `${m[1]}-${m[2]}` }));
+    const fesTokens = [];
+    for (const m of text.matchAll(FES_TOKEN_RE)) for (const sl of [m[2], m[3]]) if (sl) fesTokens.push({ team: parseInt(m[1], 10), slot: parseInt(sl, 10), key: `${m[1]}-${sl}` }); // 'FES6-1,2' = 6-1 과 6-2
     if (fesTokens.length) return { type: 'fes', tokens: fesTokens, line };
     if (/^[*\/\s]*FES\s*$/i.test(text)) return { type: 'note', line, bareFes: true }; // 번호 없는 FES
     const core = stripMarks(text);
     if (!core) return { type: 'skip', line };
+    if (/^●/.test(core) || /[:：]$/.test(core)) return { type: 'note', line }; // 칸 아래 메모('● Hold : …', '기구:')
     // 줄 전체가 장비/주석인지: 첫 토큰 기준으로 판정 (이름 뒤에 붙은 'GRG' 같은 꼬리는 splitLine에서 처리)
     const firstTok = core.replace(/^\([^)]*\)\s*/, '').split(/\s+/)[0] || '';
     const tokHasHangul = /[가-힣]/.test(firstTok);
@@ -622,7 +632,6 @@
   }
   function isRecoveryLine(line) { const t = line.text.replace(/^\s*\d{3,4}\s+/, ''); return /^\s*\*?\s*\//.test(t) || /^\s*\/\s*\*/.test(t); }
 
-  const FES_TOKEN_RE = /FES\s*(\d+)\s*-\s*(\d)/g;
   /** 이 시간표의 치료사 칸이 참조하는 타팀 번호 목록 (FES 교차참조) → 같이 올려야 하는 파일 */
   function referencedTeams(sch) {
     const set = new Set();
@@ -661,6 +670,24 @@
       if (!sch) return { missing: true, items: [] };
       const col = sch.columns.find(c => c.kind === 'fes' && c.fesKey === team + '-' + slot);
       const row = sch.rows.find(r => r.time === time);
+      if (!col && row && !sch.columns.some(c => c.kind === 'fes')) {
+        // FES 열이 없는 시트(낮 2팀): 치료사 열이 아닌 칸에 'F홍길동 F김철수 -3팀' 처럼 적는다 → 우리 팀(-N팀) 몫의 F 환자를 센다.
+        // 슬롯 구분이 없으므로 첫 슬롯(FESn-1)에 전부 싣고 나머지 슬롯은 0.
+        const items = []; const refsFound = [];
+        for (const c of sch.columns) {
+          if (c.kind === 'therapist') continue;
+          const cell = sch.cellAt(c.col, row.row); if (!cell) continue;
+          const lines = cellToLines(cell);
+          if (!lines.some(l => new RegExp('^-\\s*' + target.team + '\\s*팀').test(l.text))) continue;
+          refsFound.push(c.letter + row.row);
+          if (slot !== 1) continue;
+          for (const ln of lines) {
+            const m = /^F([가-힣]{2,5})([A-Z]?)$/.exec(stripMarks(ln.text));
+            if (m) { const wo = weightOf(ln, isRecoveryLine(ln)); items.push({ type: 'patient', kind: 'group', name: m[1], dup: m[2], code: 'FES', line: ln, weight: wo.w, wlabel: wo.label }); }
+          }
+        }
+        return { missing: false, items, ref: team + '팀 ' + (refsFound.join('·') || time + ' 해당 칸 없음') + (slot !== 1 ? ' (FES' + team + '-1에 합산)' : '') };
+      }
       if (!col || !row) return { missing: true, items: [], detail: !col ? 'FES' + team + '-' + slot + ' 열 없음' : team + '팀 ' + time + ' 행 없음' };
       const cell = sch.cellAt(col.col, row.row);
       const items = [];
