@@ -14,7 +14,7 @@
     // 장비·평가명. 같은 칸에 이 단어가 있으면 그 칸의 환자는 '기타(장비) 1대1'이고, 이름 뒤 알파벳 1글자는 동명이인 표기로 본다
     equipmentWords: ['ESWT', '에리고', '족저압', '체평형', '신장분사', '신장', '로코멧', '모닝', 'sEMG', 'SPPB'],
     // 그 밖의 주석 단어(환자로 세지 않음)
-    ignoreWords: ['RG', 'GE', 'OS', '통증', '접수', '건수', '점심', '병동', '외진', '부도사유', '조기퇴근', '퇴근', '연차', '반차', '휴가', '교육', '회의', '외출', '스케줄러', '방문재활', '낮병동', '소아', '당분간'],
+    ignoreWords: ['RG', 'GE', 'OS', '통증', '접수', '건수', '점심', '병동', '외진', '부도사유', '조기퇴근', '퇴근', '연차', '반차', '휴가', '교육', '회의', '외출', '스케줄러', '방문재활', '낮병동', '소아', '당분간', '동작분석', '장애평가', '장애진단', '장애진단평가', '건강검진'],
     // 헤더(치료사명)에 괄호가 있으면 카운팅 제외 (예: 홍길동B(통증), 김철수(8병동팀))
     excludeHeaderWithParen: true,
     // ── OT ──
@@ -448,7 +448,17 @@
     lines.push(cur);
     // 'F홍길동,F김철수' 처럼 쉼표로 이어 쓴 이름들은 한 명씩 나눈다 (낮병동)
     const split = [];
+    const F_ONE = 'F\\/?[가-힣]{2,5}[A-EG-Z]?(?:\\([^)]*\\))?';
+    const F_LINE = new RegExp('^(' + F_ONE + '(?:[\\s,，]*' + F_ONE + ')*)[\\s,，]*(-?\\s*\\d+팀)?$');
     for (const l of lines) {
+      // 'F홍길동F김철수', 'F/홍길동(월수금)', 'F홍길동,F김철수  F이영희 3팀' → 한 명씩. 'F/이름' 은 회복기 F 환자라 '/F이름' 으로 바꿔 읽는다
+      const fm = F_LINE.exec(l.text.trim());
+      const names = fm ? fm[1].match(new RegExp(F_ONE, 'g')) : [];
+      if (names.length > 1 || (names.length === 1 && names[0][1] === '/')) {
+        names.forEach(n => split.push({ text: n.replace(/^F\//, '/F'), fonts: l.fonts }));
+        if (fm[2]) split.push({ text: fm[2], fonts: l.fonts });
+        continue;
+      }
       const parts = l.text.split(/[,，]+\.?/).map(x => x.trim()).filter(Boolean);
       if (parts.length > 1 && parts.every(p => /^[*\/]?[A-Z]?[가-힣]{2,5}[A-Z]{0,2}$/.test(p))) parts.forEach(p => split.push({ text: p, fonts: l.fonts }));
       else split.push(l);
@@ -633,6 +643,46 @@
   function isRecoveryLine(line) { const t = line.text.replace(/^\s*\d{3,4}\s+/, ''); return /^\s*\*?\s*\//.test(t) || /^\s*\/\s*\*/.test(t); }
 
   /** 이 시간표의 치료사 칸이 참조하는 타팀 번호 목록 (FES 교차참조) → 같이 올려야 하는 파일 */
+  /** FES 열이 없는 시트(낮 2팀)의 FES 칸을 풀어 준다. 낮 2팀 치료사가 다른 팀 FES를 대신 볼 때 이렇게 적는다:
+   *    'FES3-1 FES3-2⏎홍길동 /김철수C⏎-3팀'  → 이름은 FES3-n 의 명단. 건수는 FES3-n 에서 이미 세므로 다시 세지 않는다 (role 'list')
+   *    '/홍길동(화목) 김철수⏎-6팀', 'FES 홍길동 -6팀' → 번호가 없으므로 적힌 이름을 1대다로 센다 (role 'name')
+   *  반환: [{line, role?}] — role 없는 줄은 평소대로 해석 */
+  function expandFesCell(lines) {
+    if (!lines.some(l => /FES/.test(l.text) || /^\s*F\/?[가-힣]{2}/.test(l.text))) return lines.map(line => ({ line }));
+    const NM = '[*\\/]?F?\\/?[가-힣]{2,5}[A-Z]?(?:\\([^)]*\\))?';
+    const NAMES = new RegExp('^' + NM + '(?:[\\s,，]+' + NM + ')*$');
+    const out = []; let token = false, bare = false, pending = [];
+    for (const line of lines) {
+      let t = line.text.trim(), tail = '', head = '';
+      const tm = /(?:^|\s)(-?\s*\d+\s*팀)$/.exec(t);
+      if (tm) { tail = tm[1]; t = t.slice(0, tm.index).trim(); }
+      const hm = /^(?:FES\s*\d+\s*-\s*\d(?:\s*[,.]\s*\d(?!\d))?\s*)+/.exec(t);
+      if (hm) { head = hm[0].trim(); t = t.slice(hm[0].length).trim(); }
+      const bm = !hm && /^FES\s+(?=[*\/가-힣])/.exec(t);
+      if (bm) t = t.slice(bm[0].length).trim();
+      t = t.replace(/[,，]+$/, '');
+      const isNames = t && NAMES.test(t) && !/^(월수금|화목)/.test(t);
+      if (t && !isNames) { out.push({ line }); continue; }      // 주석·코드 등
+      if (head) { token = true; bare = false; pending = []; out.push({ line: Object.assign({}, line, { text: head }) }); }
+      if (bm) { token = false; bare = true; pending = []; }
+      if (isNames) {
+        const names = t.match(new RegExp(NM, 'g'));
+        if (!head && names.every(n => /^[*\/]?F/.test(n))) { token = false; bare = false; pending = []; out.push({ line: Object.assign({}, line, { text: t }) }); }
+        else for (const n of names) {
+          const o = { line: Object.assign({}, line, { text: n }) };
+          if (token) o.role = 'list'; else if (bare) o.role = 'name'; else pending.push(o);
+          out.push(o);
+        }
+      }
+      if (tail) {
+        pending.forEach(o => { o.role = 'name'; });
+        token = false; bare = false; pending = [];
+        out.push({ line: Object.assign({}, line, { text: tail }) });
+      }
+    }
+    return out;
+  }
+
   function referencedTeams(sch) {
     const set = new Set();
     for (const col of sch.columns) {
@@ -657,11 +707,43 @@
     if (typeof target === 'number') { const n = target; target = schedules.find(s => s.team === n); if (!target) throw new Error(n + '팀 시간표가 없습니다'); }
     if (!target) throw new Error('시간표가 없습니다');
     const targetOT = target.kind === 'OT';
+    const targetHasFes = target.ward || target.columns.some(c => c.kind === 'fes');
     // 같은 날짜·같은 종류(PT/OT)의 시간표만 교차참조 대상
     const byTeam = {};
     schedules.forEach(s => { if (s.kind === target.kind && (s.dateKey || '') === (target.dateKey || '')) byTeam[s.team] = s; });
     byTeam[target.team] = target;
     const refTeams = {}; // team → {missing}
+
+    const toItem = (ln, c) => { const wo = weightOf(ln, isRecoveryLine(ln)); return Object.assign({}, c, { line: ln, weight: wo.w, wlabel: wo.label }); };
+    // FES 열이 없는 시트(낮 2팀)가 'F홍길동 F김철수 -3팀' 처럼 toTeam 에 넘긴 F 환자. 비고정·기구 지원 열과 연차(회색) 치료사 열에서 찾는다
+    function handedTo(sch, toTeam, time) {
+      const row = sch.rows.find(r => r.time === time), items = [], refs = [];
+      if (row) for (const c of sch.columns) {
+        if (c.kind === 'therapist' && !c.grey) continue;
+        let block = [], hit = false;
+        for (const ln of cellToLines(sch.cellAt(c.col, row.row))) {
+          const t = /^-\s*(\d+)\s*팀/.exec(ln.text);
+          if (t) { if (parseInt(t[1], 10) === toTeam) { items.push(...block); hit = hit || block.length > 0; } block = []; continue; }
+          const m = /^F([가-힣]{2,5})([A-Z]?)$/.exec(stripMarks(ln.text));
+          if (m) block.push(toItem(ln, { type: 'patient', kind: 'group', name: m[1], dup: m[2], code: 'FES' }));
+        }
+        if (hit) refs.push(c.letter + row.row);
+      }
+      return { items, refs };
+    }
+    function ownFesItems(sch, time) {
+      const row = sch.rows.find(r => r.time === time), out = [];
+      if (row) for (const c of sch.columns) if (c.kind === 'fes') for (const ln of cellToLines(sch.cellAt(c.col, row.row))) { const k = classifyLine(ln, cfg, 'fes'); if (k.type === 'patient') out.push(toItem(ln, k)); }
+      return out;
+    }
+    // sch 의 이 시간에 'FES2-1' 처럼 FES 열 없는 팀을 보는 치료사가 있으면, 그 환자들은 그 치료사 몫 → sch 의 FES 열에서는 뺀다
+    function borrowed(sch, time) {
+      const row = sch.rows.find(r => r.time === time), teams = new Set(), names = new Set();
+      if (row) for (const c of sch.columns) if (c.kind === 'therapist') { const x = sch.cellAt(c.col, row.row); if (x) for (const m of x.text.matchAll(FES_TOKEN_RE)) { const t = parseInt(m[1], 10), o = byTeam[t]; if (o && t !== sch.team && !o.columns.some(q => q.kind === 'fes')) { const h = handedTo(o, sch.team, time); if (h.items.length) { teams.add(t); h.items.forEach(i => names.add(i.name)); } } } }
+      // 이름 표기가 서로 달라(오타) 우리 팀 FES 열에서 못 찾은 인원 수
+      const own = names.size ? ownFesItems(sch, time) : [];
+      return { teams, names, unmatched: Array.from(names).filter(n => !own.some(o => o.name === n)).length };
+    }
 
     // FES 조회: 팀/슬롯/시간 → 환자 항목들
     function fesPatients(team, slot, time) {
@@ -671,29 +753,21 @@
       const col = sch.columns.find(c => c.kind === 'fes' && c.fesKey === team + '-' + slot);
       const row = sch.rows.find(r => r.time === time);
       if (!col && row && !sch.columns.some(c => c.kind === 'fes')) {
-        // FES 열이 없는 시트(낮 2팀): 치료사 열이 아닌 칸에 'F홍길동 F김철수 -3팀' 처럼 적는다 → 우리 팀(-N팀) 몫의 F 환자를 센다.
         // 슬롯 구분이 없으므로 첫 슬롯(FESn-1)에 전부 싣고 나머지 슬롯은 0.
-        const items = []; const refsFound = [];
-        for (const c of sch.columns) {
-          if (c.kind === 'therapist') continue;
-          const cell = sch.cellAt(c.col, row.row); if (!cell) continue;
-          const lines = cellToLines(cell);
-          if (!lines.some(l => new RegExp('^-\\s*' + target.team + '\\s*팀').test(l.text))) continue;
-          refsFound.push(c.letter + row.row);
-          if (slot !== 1) continue;
-          for (const ln of lines) {
-            const m = /^F([가-힣]{2,5})([A-Z]?)$/.exec(stripMarks(ln.text));
-            if (m) { const wo = weightOf(ln, isRecoveryLine(ln)); items.push({ type: 'patient', kind: 'group', name: m[1], dup: m[2], code: 'FES', line: ln, weight: wo.w, wlabel: wo.label }); }
-          }
-        }
-        return { missing: false, items, ref: team + '팀 ' + (refsFound.join('·') || time + ' 해당 칸 없음') + (slot !== 1 ? ' (FES' + team + '-1에 합산)' : '') };
+        const h = handedTo(sch, target.team, time);
+        const own = ownFesItems(target, time);
+        const items = slot !== 1 ? [] : h.items.map(it => own.find(o => o.name === it.name) || it); // 부도 표시는 우리 팀 FES 열에 적힌 쪽을 우선
+        return { missing: false, items, ref: team + '팀 ' + (h.refs.join('·') || time + ' 해당 칸 없음') + (slot !== 1 ? ' (FES' + team + '-1에 합산)' : ''), notFound: !h.refs.length };
       }
       if (!col || !row) return { missing: true, items: [], detail: !col ? 'FES' + team + '-' + slot + ' 열 없음' : team + '팀 ' + time + ' 행 없음' };
       const cell = sch.cellAt(col.col, row.row);
-      const items = [];
+      let items = [];
+      const bor = borrowed(sch, time);
       for (const ln of cellToLines(cell)) {
+        const mk = /^\(?\s*(?:FES\s*(\d+)|(\d+)\s*팀)\s*\)?$/.exec(ln.text); // '(FES2)', '2팀' = 위에 적힌 환자가 2팀에서 넘어왔다는 표시
+        if (mk) { if (bor.teams.has(parseInt(mk[1] || mk[2], 10))) for (let k = bor.unmatched; k > 0 && items.length; k--) items.pop(); continue; } // 오타로 이름이 안 맞는 인원만큼만 뺀다
         const c = classifyLine(ln, cfg, 'fes');
-        if (c.type === 'patient') { const wo = weightOf(ln, isRecoveryLine(ln)); items.push({ ...c, weight: wo.w, wlabel: wo.label }); }
+        if (c.type === 'patient' && !bor.names.has(c.name)) items.push(toItem(ln, c));
       }
       return { missing: false, items, ref: team + '팀 ' + col.letter + row.row, empty: !cell };
     }
@@ -713,11 +787,17 @@
         const cell = target.cellAt(col.col, row.row);
         const entry = { row, ref: col.letter + row.row, lines: [], one: 0, group: 0, skipped: !!row.skip };
         if (cell && !row.skip) {
-          const lines = cellToLines(cell);
+          const expanded = !isOT && !targetHasFes ? expandFesCell(cellToLines(cell)) : null;
+          const lines = expanded ? expanded.map(e => e.line) : cellToLines(cell);
           const ctx = isOT ? null : { hasEquipment: lines.some(l => isEquipmentLine(l, cfg)) };
           const outs = [];
-          for (const ln of lines) {
-            const c = isOT ? classifyLineOT(ln, cfg) : classifyLine(ln, cfg, 'therapist', ctx);
+          for (const [li, ln] of lines.entries()) {
+            const role = expanded && expanded[li].role;
+            let c = isOT ? classifyLineOT(ln, cfg) : classifyLine(ln, cfg, role ? 'fes' : 'therapist', ctx);
+            if (role && c.type === 'patient') {
+              c = Object.assign(c, { known: true });
+              if (role === 'list') c = { type: 'note', line: ln, listed: c };
+            }
             const rec = isRecoveryLine(ln);
             const wo = weightOf(ln, rec);
             const out = { text: ln.text, color: ln.color, isGrey: ln.isGrey, strike: ln.strike, type: c.type, weight: wo.w, wlabel: wo.label, wodd: wo.odd, recovery: rec, tag: '', c };
@@ -742,6 +822,11 @@
           }
           // 'FES' 바로 아래 줄이 'N병동팀'이면 메모로 본다 — 그 환자는 이 시트의 FES 열에 이미 적혀 있어 FESn-m 으로 세어진다
           outs.forEach((o, i) => { if (o.c.bareFes && outs[i + 1] && /병동팀?\s*$/.test(outs[i + 1].text)) o.c.bareFes = false; });
+          { // 'FES3-1' 뒤의 명단을 그 토큰 줄에 붙여 둔다 (상대 팀 파일이 없을 때 명단으로 셈)
+            let tk = null;
+            for (const o of outs) { if (o.c.type === 'fes') { tk = o; o.listed = []; } else if (o.c.listed && tk) { o.tag = '명단'; tk.listed.push(o); } }
+          }
+          const seenFes = new Set(); // 같은 칸에서 'FES6-2'(빌려 온 환자를 옮겨 적은 열)와 'FES5-1'(원래 열)에 같은 환자가 있으면 한 번만
           for (const out of outs) {
             const c = out.c, w = out.weight; delete out.c;
             const where = col.name + ' ' + entry.ref;
@@ -767,12 +852,21 @@
               else if (w === 0.5) { out.tag = 'FES ½ ' + out.wlabel; }
               else {
                 for (const tk of c.tokens) {
-                  const res = fesPatients(tk.team, tk.slot, row.time);
+                  let res = fesPatients(tk.team, tk.slot, row.time);
+                  if (res.missing && out.listed && out.listed.length) {
+                    const first = tk === c.tokens[0];
+                    res = { missing: false, ref: '이 칸의 명단', items: first ? out.listed.map(o => ({ name: o.text, dup: '', weight: o.weight, wlabel: o.wlabel, line: o })) : [] };
+                  }
+                  const keyOfItem = it => it.name + '|' + (it.dup || '');
+                  const fresh = res.items.filter(it => !seenFes.has(keyOfItem(it)));
+                  fresh.forEach(it => seenFes.add(keyOfItem(it)));
+                  res = Object.assign({}, res, { items: fresh });
                   const f = { key: 'FES' + tk.key, missing: res.missing, detail: res.detail, ref: res.ref, items: res.items.map(it => ({ name: it.name, dup: it.dup, weight: it.weight * w, isGrey: it.line.isGrey, strike: it.line.strike, wlabel: it.wlabel })) };
                   const sum = f.items.reduce((a, b) => a + b.weight, 0);
                   f.sum = sum;
                   entry.group += sum;
                   if (!excluded) th.group += sum;
+                  if (res.notFound && tk.slot === 1) warnings.push(where + ': ' + f.key + ' → ' + tk.team + '팀 시트에서 ' + row.time + ' "F이름 -' + target.team + '팀" 칸을 찾지 못함 — 0으로 처리');
                   if (res.missing) warnings.push(where + ': ' + f.key + ' → ' + (res.detail || tk.team + '팀 파일 없음') + ' — 0으로 처리');
                   out.fes.push(f);
                 }
