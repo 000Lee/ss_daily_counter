@@ -896,7 +896,37 @@
       therapists.push(th);
     }
     const refs = Object.keys(refTeams).map(Number).sort((a, b) => a - b).map(t => ({ team: t, missing: refTeams[t].missing }));
+    if (!cfg.skipDupCheck && !targetOT) warnings.push(...duplicateFes(target, therapists, Object.values(byTeam), cfg));
     return { target, therapists, warnings, refs, cfg };
+  }
+
+  /** 같은 시간에 같은 FES 환자를 다른 치료사 칸(같은 팀·다른 팀)에서도 세고 있으면 알린다. 건수는 바꾸지 않는다.
+   *  올라와 있는 같은 날짜·종류의 시간표끼리만 비교한다. 부도(0)는 제외 */
+  function duplicateFes(target, therapists, sheets, cfg) {
+    const collect = (sch, ths) => {
+      const out = [];
+      for (const th of ths) if (!th.excluded) for (const e of th.cells) {
+        const items = new Map();
+        for (const l of e.lines) for (const f of l.fes || []) for (const it of f.items) if (it.weight > 0) items.set(it.name + '|' + (it.dup || ''), it.name + (it.dup || ''));
+        if (items.size) out.push({ team: sch.team, name: th.name, ref: e.ref, time: e.row.time, items });
+      }
+      return out;
+    };
+    const mine = collect(target, therapists);
+    if (!mine.length) return [];
+    const all = mine.slice();
+    for (const s of sheets) {
+      if (s === target) continue;
+      const sub = Object.assign({}, cfg, { skipDupCheck: true, columnOverrides: (cfg.overridesOf && cfg.overridesOf(s)) || {} });
+      all.push(...collect(s, analyze(sheets, s, sub).therapists));
+    }
+    const out = [];
+    mine.forEach((m, i) => all.forEach((o, j) => {
+      if (o === m || o.time !== m.time || (j < mine.length && j < i)) return; // 같은 팀 안의 짝은 한 번만
+      const same = Array.from(m.items.keys()).filter(k => o.items.has(k));
+      if (same.length) out.push(m.name + ' ' + m.ref + ': ' + m.time + ' FES 환자 ' + same.length + '명(' + same.map(k => m.items.get(k)).join(', ') + ')을 ' + o.team + '팀 ' + o.name + ' ' + o.ref + '에서도 셈 — 중복 확인 필요 (건수는 양쪽 모두 그대로)');
+    }));
+    return out;
   }
 
   root.PTCounter = { DEFAULTS, DEFAULT_GROUPS, readFile, readHwp, readWorkbook, interpretSchedule, cellToLines, classifyLine, classifyLineOT, isEquipmentLine, referencedTeams, analyze, normTime };

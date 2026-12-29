@@ -238,6 +238,7 @@
       otCodes: split($('cfgOtCodes').value),
       otNoteWords: split($('cfgOtNote').value),
       columnOverrides: state.overrides[key] || {},
+      overridesOf: s => state.overrides[keyOf(s.dateKey, s.kind, s.team)], // 중복 확인 때 다른 팀의 열 제외 설정도 반영
     };
   }
 
