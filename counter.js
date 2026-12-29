@@ -436,37 +436,48 @@
   function cellToLines(cell) {
     if (!cell) return [];
     const lines = [];
-    let cur = { text: '', fonts: [] };
+    let cur = { text: '', cf: [] }; // cf: 글자마다의 글꼴 — 한 줄을 여러 명으로 나눠도 각자의 색·취소선을 잃지 않게
     for (const run of cell.runs) {
-      const parts = run.text.split('\n');
+      const parts = run.text.replace(/[\uFF01-\uFF5E]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).split('\n'); // 전각 문자('Ｎ', '／') → 반각
       parts.forEach((p, i) => {
-        if (i > 0) { lines.push(cur); cur = { text: '', fonts: [] }; }
+        if (i > 0) { lines.push(cur); cur = { text: '', cf: [] }; }
         cur.text += p;
-        if (p.trim()) cur.fonts.push(run.font);
+        for (let k = 0; k < p.length; k++) cur.cf.push(run.font);
       });
     }
     lines.push(cur);
     // 'F홍길동,F김철수' 처럼 쉼표로 이어 쓴 이름들은 한 명씩 나눈다 (낮병동)
     const split = [];
     const F_ONE = 'F\\/?[가-힣]{2,5}[A-EG-Z]?(?:\\([^)]*\\))?';
+    const MULTI = /^\s*(?:\d{3,4}\s+)?[*\/]?[A-Z][가-힣]{2,5}[A-Z]?(?:\s+[*\/]?[A-Z][가-힣]{2,5}[A-Z]?)+\s*$/; // '1445 G홍길동 G김철수'
     const F_LINE = new RegExp('^(' + F_ONE + '(?:[\\s,，]*' + F_ONE + ')*)[\\s,，]*(-?\\s*\\d+팀)?$');
     for (const l of lines) {
       // 'F홍길동F김철수', 'F/홍길동(월수금)', 'F홍길동,F김철수  F이영희 3팀' → 한 명씩. 'F/이름' 은 회복기 F 환자라 '/F이름' 으로 바꿔 읽는다
       const fm = F_LINE.exec(l.text.trim());
-      const names = fm ? fm[1].match(new RegExp(F_ONE, 'g')) : [];
-      if (names.length > 1 || (names.length === 1 && names[0][1] === '/')) {
-        names.forEach(n => split.push({ text: n.replace(/^F\//, '/F'), fonts: l.fonts }));
-        if (fm[2]) split.push({ text: fm[2], fonts: l.fonts });
+      const off = l.text.length - l.text.trimStart().length;
+      const names = fm ? Array.from(fm[1].matchAll(new RegExp(F_ONE, 'g'))) : [];
+      if (names.length > 1 || (names.length === 1 && names[0][0][1] === '/')) {
+        names.forEach(n => split.push(Object.assign(subLine(l, off + n.index, n[0].length), { text: n[0].replace(/^F\//, '/F') })));
+        if (fm[2]) split.push(subLine(l, l.text.lastIndexOf(fm[2]), fm[2].length));
         continue;
       }
-      const parts = l.text.split(/[,，]+\.?/).map(x => x.trim()).filter(Boolean);
-      if (parts.length > 1 && parts.every(p => /^[*\/]?[A-Z]?[가-힣]{2,5}[A-Z]{0,2}$/.test(p))) parts.forEach(p => split.push({ text: p, fonts: l.fonts }));
+      if (MULTI.test(l.text)) { for (const m of l.text.matchAll(/\S+/g)) split.push(subLine(l, m.index, m[0].length)); continue; }
+      const parts = Array.from(l.text.matchAll(/[^,，]+/g)).map(m => { const x = m[0].replace(/^[.\s]+/, ''); return subLine(l, m.index + m[0].length - x.length, x.trimEnd().length); }).filter(p => p.text);
+      if (parts.length > 1 && parts.every(p => /^[*\/]?[A-Z]?[가-힣]{2,5}[A-Z]{0,2}$/.test(p.text))) split.push(...parts);
       else split.push(l);
     }
     return split.map(l => {
-      const f = l.fonts[0] || cell.cellFont;
-      return { text: l.text.trim(), raw: l.text, color: f.color, isGrey: l.fonts.length ? l.fonts.every(x => x.isGrey) : f.isGrey, strike: l.fonts.length ? l.fonts.every(x => x.strike) : f.strike };
+      const a = l.text.length - l.text.trimStart().length, text = l.text.trim();
+      return withFont({ text, raw: l.text, cf: l.cf.slice(a, a + text.length) }, cell.cellFont);
     }).filter(l => l.text.length > 0);
+  }
+  // 줄의 일부(글자 위치 start 부터 len 글자)를 글꼴 정보와 함께 잘라 낸다
+  function subLine(l, start, len) { return { text: l.text.slice(start, start + len), cf: l.cf.slice(start, start + len) }; }
+  // 글자별 글꼴(cf) → 줄의 색·회색·취소선. 공백은 빼고, 모든 글자가 회색(취소선)일 때만 회색(취소선)으로 본다
+  function withFont(l, fallback) {
+    const fonts = l.cf.filter((x, i) => /\S/.test(l.text[i] || ''));
+    const f = fonts[0] || fallback;
+    return Object.assign(l, { color: f.color, isGrey: fonts.length ? fonts.every(x => x.isGrey) : f.isGrey, strike: fonts.length ? fonts.every(x => x.strike) : f.strike });
   }
 
   // ───────────────────────── 라인 해석 ─────────────────────────
@@ -540,7 +551,7 @@
     for (const m of text.matchAll(FES_TOKEN_RE)) for (const sl of [m[2], m[3]]) if (sl) fesTokens.push({ team: parseInt(m[1], 10), slot: parseInt(sl, 10), key: `${m[1]}-${sl}` }); // 'FES6-1,2' = 6-1 과 6-2
     if (fesTokens.length) return { type: 'fes', tokens: fesTokens, line };
     if (/^[*\/\s]*FES\s*$/i.test(text)) return { type: 'note', line, bareFes: true }; // 번호 없는 FES
-    const core = stripMarks(text);
+    const core = stripMarks(text).replace(/^([A-Z]?[가-힣]{2,5})([a-z]{1,2})(?=$|[\s(])/, (_, n, x) => n + x.toUpperCase()); // '홍길동z' = '홍길동Z'
     if (!core) return { type: 'skip', line };
     if (/^●/.test(core) || /[:：]$/.test(core)) return { type: 'note', line }; // 칸 아래 메모('● Hold : …', '기구:')
     // 줄 전체가 장비/주석인지: 첫 토큰 기준으로 판정 (이름 뒤에 붙은 'GRG' 같은 꼬리는 splitLine에서 처리)
@@ -653,23 +664,24 @@
     const NAMES = new RegExp('^' + NM + '(?:[\\s,，]+' + NM + ')*$');
     const out = []; let token = false, bare = false, pending = [];
     for (const line of lines) {
-      let t = line.text.trim(), tail = '', head = '';
+      let t = line.text.trim(), tail = '', head = '', off = 0;
+      const cut = (start, len) => Object.assign({}, line, withFont(subLine(line, start, len), line));
       const tm = /(?:^|\s)(-?\s*\d+\s*팀)$/.exec(t);
-      if (tm) { tail = tm[1]; t = t.slice(0, tm.index).trim(); }
+      if (tm) { tail = tm[1]; t = t.slice(0, tm.index).trimEnd(); }
       const hm = /^(?:FES\s*\d+\s*-\s*\d(?:\s*[,.]\s*\d(?!\d))?\s*)+/.exec(t);
-      if (hm) { head = hm[0].trim(); t = t.slice(hm[0].length).trim(); }
+      if (hm) { head = hm[0].trim(); t = t.slice(hm[0].length); off += hm[0].length; }
       const bm = !hm && /^FES\s+(?=[*\/가-힣])/.exec(t);
-      if (bm) t = t.slice(bm[0].length).trim();
+      if (bm) { t = t.slice(bm[0].length); off += bm[0].length; }
       t = t.replace(/[,，]+$/, '');
       const isNames = t && NAMES.test(t) && !/^(월수금|화목)/.test(t);
       if (t && !isNames) { out.push({ line }); continue; }      // 주석·코드 등
-      if (head) { token = true; bare = false; pending = []; out.push({ line: Object.assign({}, line, { text: head }) }); }
+      if (head) { token = true; bare = false; pending = []; out.push({ line: cut(0, head.length) }); }
       if (bm) { token = false; bare = true; pending = []; }
       if (isNames) {
-        const names = t.match(new RegExp(NM, 'g'));
-        if (!head && names.every(n => /^[*\/]?F/.test(n))) { token = false; bare = false; pending = []; out.push({ line: Object.assign({}, line, { text: t }) }); }
+        const names = Array.from(t.matchAll(new RegExp(NM, 'g')));
+        if (!head && names.every(n => /^[*\/]?F/.test(n[0]))) { token = false; bare = false; pending = []; out.push({ line: cut(off, t.length) }); }
         else for (const n of names) {
-          const o = { line: Object.assign({}, line, { text: n }) };
+          const o = { line: cut(off + n.index, n[0].length) };
           if (token) o.role = 'list'; else if (bare) o.role = 'name'; else pending.push(o);
           out.push(o);
         }
@@ -677,7 +689,7 @@
       if (tail) {
         pending.forEach(o => { o.role = 'name'; });
         token = false; bare = false; pending = [];
-        out.push({ line: Object.assign({}, line, { text: tail }) });
+        out.push({ line: cut(line.text.length - tail.length, tail.length) });
       }
     }
     return out;
