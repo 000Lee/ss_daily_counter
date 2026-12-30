@@ -13,6 +13,8 @@
     // 장비·평가·주석으로 간주해 환자로 세지 않는 단어(부분 일치)
     // 장비·평가명. 같은 칸에 이 단어가 있으면 그 칸의 환자는 '기타(장비) 1대1'이고, 이름 뒤 알파벳 1글자는 동명이인 표기로 본다
     equipmentWords: ['ESWT', '에리고', '족저압', '체평형', '신장분사', '신장', '로코멧', '모닝', 'sEMG', 'SPPB'],
+    // 평형검사. 한 칸에 이 검사를 받는 환자가 몇 명이든 1대1 1건으로 센다
+    balanceWords: ['족저압', '체평형'],
     // 그 밖의 주석 단어(환자로 세지 않음)
     ignoreWords: ['RG', 'GE', 'OS', '통증', '접수', '건수', '점심', '병동', '외진', '부도사유', '조기퇴근', '퇴근', '연차', '반차', '휴가', '교육', '회의', '외출', '스케줄러', '방문재활', '낮병동', '소아', '당분간', '동작분석', '장애평가', '장애진단', '장애진단평가', '건강검진'],
     // 헤더(치료사명)에 괄호가 있으면 카운팅 제외 (예: 홍길동B(통증), 김철수(8병동팀))
@@ -838,6 +840,7 @@
             let tk = null;
             for (const o of outs) { if (o.c.type === 'fes') { tk = o; o.listed = []; } else if (o.c.listed && tk) { o.tag = '명단'; tk.listed.push(o); } }
           }
+          mergeBalance(outs, cfg);
           const seenFes = new Set(); // 같은 칸에서 'FES6-2'(빌려 온 환자를 옮겨 적은 열)와 'FES5-1'(원래 열)에 같은 환자가 있으면 한 번만
           for (const out of outs) {
             const c = out.c, w = out.weight; delete out.c;
@@ -846,7 +849,7 @@
             const half = w === 0.5 ? ' ½ ' + out.wlabel : '';
             if (c.type === 'patient') {
               if (out.kind === 'one') {
-                out.tag = w === 0 ? '부도' : '1:1' + half;
+                out.tag = out.merged ? '평형 합산' : w === 0 ? '부도' : '1:1' + half;
                 if (c.isFesOne) out.tag += ' F';
                 if (!out.known && w > 0) { out.tag += ' 기타'; out.other = true; }
                 if (c.shortName && w > 0) out.odd = true;
@@ -898,6 +901,20 @@
     const refs = Object.keys(refTeams).map(Number).sort((a, b) => a - b).map(t => ({ team: t, missing: refTeams[t].missing }));
     if (!cfg.skipDupCheck && !targetOT) warnings.push(...duplicateFes(target, therapists, Object.values(byTeam), cfg));
     return { target, therapists, warnings, refs, cfg };
+  }
+
+  /** 한 칸에 평형검사(족저압·체평형) 환자가 여러 명이면 한 명만 남기고 나머지 건수를 0으로 한다.
+   *  검사 줄은 바로 위 환자의 것으로 본다. 부도가 섞여 있으면 건수가 가장 큰 환자를 남긴다(모두 부도면 0) */
+  function mergeBalance(outs, cfg) {
+    const has = t => (cfg.balanceWords || []).some(w => w && t.includes(w));
+    const pts = []; let last = null;
+    for (const o of outs) {
+      if (o.type === 'patient') last = o;
+      if (last && last.kind === 'one' && !pts.includes(last) && has(o.text)) pts.push(last);
+    }
+    if (pts.length < 2) return;
+    const keep = pts.reduce((a, b) => (b.weight > a.weight ? b : a));
+    pts.forEach(o => { if (o !== keep && o.weight > 0) { o.weight = 0; o.merged = true; } });
   }
 
   /** 같은 시간에 같은 FES 환자를 다른 치료사 칸(같은 팀·다른 팀)에서도 세고 있으면 알린다. 건수는 바꾸지 않는다.
