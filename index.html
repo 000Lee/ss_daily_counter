@@ -3,25 +3,34 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>시간표 건수 카운터 (PT·OT·병동팀)</title>
+<title>서송병원 시간표 건수 카운터</title>
+<meta name="theme-color" content="#00593d">
+<link rel="icon" type="image/png" sizes="196x196" href="assets/favicon.png">
+<link rel="shortcut icon" href="assets/favicon.ico">
+<link rel="apple-touch-icon" href="assets/favicon.png">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako_inflate.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/cfb@1.2.2/dist/cfb.min.js"></script>
 <style>
-  :root { --bg:#f6f7f9; --card:#fff; --line:#d9dde3; --text:#1d2330; --muted:#6b7280; --one:#1f6feb; --grp:#c2410c; --grey:#9ca3af; --warn:#b45309; --bad:#b91c1c; }
+  /* --brand: 병원 대표색. --one/--grp 는 1대1·1대다 숫자 구분용이라 테마와 따로 둔다 */
+  :root { --brand:#00593d; --brand-dark:#00432e; --brand-soft:#e8f2ee; --head:#eef4f1; --bg:#f5f8f6; --card:#fff; --line:#d5ded9; --text:#212121; --muted:#6b7280; --one:#1f6feb; --grp:#c2410c; --grey:#9ca3af; --warn:#b45309; --bad:#b91c1c; }
   * { box-sizing:border-box; }
-  body { margin:0; font-family:"Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif; background:var(--bg); color:var(--text); font-size:14px; }
-  header { padding:14px 20px; background:#fff; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
-  header h1 { font-size:17px; margin:0; }
-  header .hint { color:var(--muted); font-size:12px; }
+  body { margin:0; font-family:"Pretendard Variable",Pretendard,"Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif; background:var(--bg); color:var(--text); font-size:14px; }
+  header { padding:12px 20px; background:var(--brand); color:#fff; display:flex; align-items:center; gap:10px 18px; flex-wrap:wrap; }
+  header img { height:48px; width:auto; display:block; }
+  header h1 { font-size:18px; margin:0; padding-left:18px; border-left:1px solid rgba(255,255,255,.35); line-height:1.5; }
+  header h1 small { font-weight:400; font-size:13px; color:rgba(255,255,255,.8); margin-left:6px; }
+  header .hint { color:rgba(255,255,255,.8); font-size:12px; margin-left:auto; }
   main { padding:16px 20px 60px; max-width:100%; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin-bottom:14px; }
   .row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
   button, select, input[type=text] { font:inherit; padding:6px 10px; border:1px solid var(--line); border-radius:6px; background:#fff; }
-  button { cursor:pointer; } button.primary { background:var(--one); color:#fff; border-color:var(--one); font-weight:600; }
+  button { cursor:pointer; } button:hover:not(:disabled) { border-color:var(--brand); color:var(--brand); }
+  :focus-visible { outline:2px solid var(--brand); outline-offset:2px; } header :focus-visible { outline-color:#fff; }
+  input[type=checkbox] { accent-color:var(--brand); }
   button:disabled { opacity:.5; cursor:default; }
-  #drop { border:2px dashed var(--line); border-radius:8px; padding:18px; text-align:center; color:var(--muted); cursor:pointer; }
-  #drop.over { border-color:var(--one); background:#eef4ff; }
+  #drop { border:2px dashed #9dbfb1; background:#fafdfb; border-radius:8px; padding:18px; text-align:center; color:var(--muted); cursor:pointer; }
+  #drop:hover, #drop.over { border-color:var(--brand); background:var(--brand-soft); color:var(--brand); }
   ul.files { list-style:none; padding:0; margin:10px 0 0; display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:6px; }
   ul.files li { border:1px solid var(--line); border-radius:6px; padding:6px 10px; font-size:12.5px; display:flex; justify-content:space-between; gap:8px; }
   ul.files li .meta { color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; }
@@ -36,7 +45,7 @@
   /* 요약 */
   table.sum { border-collapse:collapse; width:auto; }
   table.sum th, table.sum td { border:1px solid var(--line); padding:5px 10px; text-align:right; white-space:nowrap; }
-  table.sum th { background:#f1f3f6; } table.sum td:first-child, table.sum th:first-child { text-align:left; }
+  table.sum th { background:var(--head); color:var(--brand-dark); } table.sum td:first-child, table.sum th:first-child { text-align:left; }
   table.sum tr.ex td { color:var(--grey); }
   table.sum tr.total td { font-weight:700; background:#fafafa; }
   table.sum td .n { display:inline-block; min-width:2ch; }
@@ -47,8 +56,8 @@
   .gridwrap { overflow:auto; max-height:78vh; border:1px solid var(--line); border-radius:8px; background:#fff; }
   table.grid { border-collapse:separate; border-spacing:0; font-size:12px; }
   table.grid th, table.grid td { border-right:1px solid var(--line); border-bottom:1px solid var(--line); vertical-align:top; padding:0; }
-  table.grid thead th { position:sticky; top:0; background:#f1f3f6; z-index:3; padding:6px 6px; min-width:132px; text-align:center; }
-  table.grid thead th.time, table.grid tbody th.time { position:sticky; left:0; background:#f1f3f6; z-index:2; min-width:54px; padding:6px; text-align:center; }
+  table.grid thead th { position:sticky; top:0; background:var(--head); color:var(--brand-dark); z-index:3; padding:6px 6px; min-width:132px; text-align:center; }
+  table.grid thead th.time, table.grid tbody th.time { position:sticky; left:0; background:var(--head); color:var(--brand-dark); z-index:2; min-width:54px; padding:6px; text-align:center; }
   table.grid thead th.time { z-index:4; }
   table.grid th.ex { color:var(--grey); text-decoration:line-through; }
   table.grid th small { display:block; font-weight:400; color:var(--muted); }
@@ -75,7 +84,7 @@
   .badges { display:flex; justify-content:space-between; font-size:11px; font-weight:700; padding:2px 6px; border-top:1px dashed #e5e7eb; }
   .badges .b1 { color:var(--one); } .badges .b2 { color:var(--grp); }
   .badges .zero { color:#d1d5db; font-weight:400; }
-  table.grid tfoot td { background:#f1f3f6; font-weight:700; font-size:12px; padding:6px; text-align:center; position:sticky; bottom:0; }
+  table.grid tfoot td { background:var(--head); font-weight:700; font-size:12px; padding:6px; text-align:center; position:sticky; bottom:0; }
   table.grid tfoot td .b1 { color:var(--one); } table.grid tfoot td .b2 { color:var(--grp); }
   .foot-sub { font-size:10px; font-weight:400; padding:0 4px; border-radius:3px; }
   .foot-sub.other { background:#fef3c7; color:var(--warn); } .foot-sub.fes { background:#eef2ff; color:var(--one); }
@@ -83,7 +92,7 @@
   .picker { margin-top:12px; display:flex; flex-direction:column; gap:10px; }
   .seg { display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
   .seg button { border:none; border-radius:0; border-right:1px solid var(--line); } .seg button:last-child { border-right:none; }
-  .seg button.on, .teams button.on { background:var(--one); color:#fff; border-color:var(--one); font-weight:600; }
+  .seg button.on, .teams button.on, .seg button.on:hover:not(:disabled), .teams button.on:hover:not(:disabled) { background:var(--brand); color:#fff; border-color:var(--brand); font-weight:600; }
   .teams { display:flex; gap:18px; flex-wrap:wrap; }
   .teams .grp { display:flex; align-items:center; gap:6px; }
   .teams .grp > span { font-size:12px; color:var(--muted); min-width:2.5em; }
@@ -103,7 +112,8 @@
 </head>
 <body>
 <header>
-  <h1>시간표 건수 카운터 <small style="font-weight:400;color:var(--muted)">PT · OT · 병동팀</small></h1>
+  <img src="assets/logo.png" alt="서송병원" width="129" height="48">
+  <h1>시간표 건수 카운터 <small>PT · OT · 병동팀</small></h1>
   <span class="hint">파일은 브라우저 안에서만 읽습니다. 서버 전송·저장 없음.</span>
 </header>
 <main>
