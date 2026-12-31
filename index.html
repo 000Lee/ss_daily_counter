@@ -21,7 +21,7 @@
   header h1 { font-size:18px; margin:0; padding-left:18px; border-left:1px solid rgba(255,255,255,.35); line-height:1.5; }
   header h1 small { font-weight:400; font-size:13px; color:rgba(255,255,255,.8); margin-left:6px; }
   header .hint { color:rgba(255,255,255,.8); font-size:12px; margin-left:auto; }
-  main { padding:16px 20px 60px; max-width:100%; }
+  main { padding:16px 20px 88px; max-width:100%; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin-bottom:14px; }
   .row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
   button, select, input[type=text] { font:inherit; padding:6px 10px; border:1px solid var(--line); border-radius:6px; background:#fff; }
@@ -108,6 +108,40 @@
   .topscroll { overflow-x:auto; overflow-y:hidden; height:16px; position:sticky; top:0; z-index:6; background:var(--bg); }
   .topscroll > div { height:1px; }
   .legend { font-size:12px; color:var(--muted); margin-top:8px; display:flex; gap:14px; flex-wrap:wrap; }
+  /* 도움말 버튼·안내창 */
+  #helpBtn { position:fixed; right:20px; bottom:20px; z-index:20; width:48px; height:48px; padding:0; border-radius:50%; border:none; background:var(--brand); color:#fff; font-size:24px; font-weight:700; line-height:1; box-shadow:0 3px 10px rgba(0,0,0,.28); }
+  #helpBtn:hover:not(:disabled) { background:var(--brand-dark); color:#fff; }
+  dialog.modal { width:min(820px, calc(100% - 24px)); max-height:88vh; padding:0; border:none; border-radius:12px; color:var(--text); box-shadow:0 12px 40px rgba(0,0,0,.3); overflow:hidden; }
+  dialog.modal[open] { display:flex; flex-direction:column; }
+  dialog.modal::backdrop { background:rgba(0,35,24,.5); }
+  .modal .mhead { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 20px; background:var(--brand); color:#fff; }
+  .modal .mhead h2 { margin:0; font-size:17px; }
+  .modal .mhead button { border:none; background:none; color:#fff; font-size:22px; line-height:1; padding:0 4px; }
+  .modal .mhead button:hover:not(:disabled) { color:#fff; opacity:.75; }
+  .modal .mhead :focus-visible { outline-color:#fff; }
+  .modal .mbody { padding:4px 20px 18px; overflow:auto; font-size:13.5px; line-height:1.65; }
+  .modal .mbody h3 { margin:20px 0 6px; padding-bottom:4px; font-size:15px; color:var(--brand); border-bottom:2px solid var(--brand-soft); scroll-margin-top:8px; }
+  .modal .mbody h4 { margin:14px 0 4px; font-size:13.5px; }
+  .modal .mbody ul, .modal .mbody ol { margin:4px 0; padding-left:20px; }
+  .modal .mbody li { margin:3px 0; }
+  .modal .mbody code { background:var(--brand-soft); padding:0 4px; border-radius:3px; font-family:Consolas,monospace; font-size:12.5px; }
+  .modal .mbody table { border-collapse:collapse; width:100%; margin:6px 0; font-size:13px; }
+  .modal .mbody th, .modal .mbody td { border:1px solid var(--line); padding:5px 8px; text-align:left; vertical-align:top; }
+  .modal .mbody th { background:var(--head); color:var(--brand-dark); white-space:nowrap; }
+  .modal .toc { display:flex; flex-wrap:wrap; gap:6px; margin-top:14px; }
+  .modal .toc button { font-size:12.5px; padding:3px 10px; border-radius:14px; }
+  .modal .box { margin:10px 0; padding:10px 14px; border-radius:8px; background:var(--brand-soft); }
+  .modal .box.ask { background:#fff8e6; }
+  .modal .demo { display:flex; flex-wrap:wrap; gap:8px; align-items:stretch; margin:8px 0 4px; }
+  .modal .sheet { border:1px solid var(--line); border-radius:6px; overflow:hidden; background:#fff; font-size:12px; min-width:128px; }
+  .modal .sheet .cap { background:var(--head); color:var(--brand-dark); padding:3px 8px; font-weight:600; border-bottom:1px solid var(--line); }
+  .modal .sheet .cell { padding:5px 8px; line-height:1.5; white-space:pre-line; }
+  .modal .sheet .cell b { color:var(--grp); }
+  .modal .demo .say { flex:1 1 180px; align-self:center; font-size:13px; }
+  .modal .mfoot { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:12px 20px; border-top:1px solid var(--line); background:#fff; }
+  .modal .mfoot label { font-size:13px; color:var(--muted); display:flex; align-items:center; gap:6px; cursor:pointer; }
+  .modal .mfoot .go { background:var(--brand); color:#fff; border-color:var(--brand); font-weight:600; padding:7px 22px; }
+  .modal .mfoot .go:hover:not(:disabled) { background:var(--brand-dark); color:#fff; }
 </style>
 </head>
 <body>
@@ -187,6 +221,245 @@
     <div class="gridwrap" id="gridWrap"><table class="grid" id="gridTable"></table></div>
   </section>
 </main>
+
+<button id="helpBtn" type="button" aria-label="사용방법" title="사용방법">?</button>
+
+<dialog class="modal" id="noticeDlg" aria-labelledby="noticeTitle">
+  <div class="mhead"><h2 id="noticeTitle">사용 전에 꼭 읽어주세요</h2></div>
+  <div class="mbody">
+    <h3>결과는 그대로 믿지 말고 확인해 주세요</h3>
+    <ul>
+      <li>아직 수기 집계와 충분히 대조하지 못했습니다. 당분간은 <b>직접 센 숫자와 비교</b>하며 써주세요.</li>
+      <li>요약표 아래에 <b>⚠ 경고</b>가 뜨면 그 칸은 직접 확인해 주세요.</li>
+      <li>프로그램은 <b>시간표에 적힌 그대로</b> 셉니다.</li>
+    </ul>
+    <h3>PT는 다른 팀 시간표가 함께 필요합니다</h3>
+    <ul>
+      <li>FES는 다른 팀 시간표를 봐야 셀 수 있습니다. 팀을 골랐을 때 <b style="color:var(--bad)">"○팀 ✗ 파일 없음"</b>이 뜨면 그 팀의 FES 칸은 <b>0으로</b> 세어집니다. 같은 날짜의 해당 팀 PT 파일을 추가로 올려주세요.</li>
+      <li>같은 FES 환자가 두 치료사 칸에 겹쳐 적혀 있으면 <b>양쪽 모두 그대로 세고</b> 경고만 띄웁니다. 누가 액팅했는지 확인해 주세요.</li>
+    </ul>
+    <h3>아직 확실하지 않은 부분</h3>
+    <p style="margin:4px 0">아래는 실제와 다를 수 있습니다. 해당 내용이 맞는지 확인 부탁드립니다.</p>
+    <ul>
+      <li><b>낮병동 2팀의 FES</b> — FES 열 없이 <code>F이름</code>으로 적고, 다른 팀과 주고받는 환자를 <code>-3팀</code>처럼 표시합니다.</li>
+      <li><b>2층 3·6팀 치료사 칸의 <code>FES2-1</code> <code>FES2-2</code></b> — 낮 2팀에는 FES 열이 없어서, 낮 2팀 시간표의 같은 시간 칸에서 <code>-3팀</code>(또는 <code>-6팀</code>)이라고 적힌 F 환자를 찾아 셉니다.
+        <div class="demo">
+          <div class="sheet"><div class="cap">3팀 시간표 · 9:10 · 치료사 칸</div><div class="cell">FES3-1
+FES3-2
+<b>FES2-1</b>
+<b>FES2-2</b></div></div>
+          <div class="sheet"><div class="cap">낮 2팀 시간표 · 9:10</div><div class="cell">F김○○
+F이○○
+<b>-3팀</b></div></div>
+          <div class="say">→ 낮 2팀 칸의 이 <b>2명</b>을 3팀 치료사의 1대다 2건으로 셉니다.</div>
+        </div>
+      </li>
+      <li><b>번호 없는 <code>FES</code></b>
+        <div class="demo">
+          <div class="sheet"><div class="cap">치료사 칸</div><div class="cell">FES3-1
+FES3-2
+<b>FES</b>
+<b>4병동팀</b></div></div>
+          <div class="say">→ <code>FES</code> + <code>4병동팀</code>은 "병동팀 환자가 있다"는 메모로 보고 <b>따로 세지 않습니다.</b> 그 환자는 FES3-1 열에 적혀 있어 이미 세어집니다.</div>
+        </div>
+        <div class="demo">
+          <div class="sheet"><div class="cap">치료사 칸</div><div class="cell"><b>FES</b></div></div>
+          <div class="say">→ 어느 FES 열인지 알 수 없어 <b>0으로 세고 경고</b>합니다.</div>
+        </div>
+      </li>
+      <li><b>병동팀</b> — 이름 앞에 <code>F</code>·<code>M</code>·<code>G</code>가 붙은 환자는 1대다로 셉니다.</li>
+      <li><b>토요일 시간표</b>는 지원하지 않습니다.</li>
+    </ul>
+    <div class="box ask">
+      <b>숫자가 이상하거나 오류가 나오면</b> <b>7팀 이경희</b>에게 잔디로 알려주시면 감사하겠습니다. 날짜, PT/OT, 팀, 치료사(또는 칸), 어떻게 다른지를 적어주시면 바로 찾을 수 있습니다.
+      <ul>
+        <li>예) "12/8 PT 3팀 ○○○ 선생님, 1대다가 5로 나오는데 4가 맞습니다."</li>
+        <li>예) "12/17 낮병동 PT 2팀 U15 칸이 판독 불가로 뜨는데 ~이런 처방이어서 판독이 되어야합니다."</li>
+      </ul>
+    </div>
+    <p style="margin:8px 0 0;color:var(--muted);font-size:12.5px">자세한 사용방법과 세는 기준은 오른쪽 아래 <b>?</b> 버튼에 있습니다.</p>
+  </div>
+  <div class="mfoot">
+    <label><input type="checkbox" id="noticeSkip"> 오늘 하루 보지 않기</label>
+    <button class="go" id="noticeOk" type="button">확인</button>
+  </div>
+</dialog>
+
+<dialog class="modal" id="helpDlg" aria-labelledby="helpTitle">
+  <div class="mhead"><h2 id="helpTitle">사용방법</h2><button type="button" id="helpClose" aria-label="닫기">×</button></div>
+  <div class="mbody">
+    <div class="toc" id="helpToc"></div>
+
+    <h3>1. 기본 순서</h3>
+    <ol>
+      <li><b>파일 올리기</b> — 위쪽 점선 상자에 시간표 파일이나 <b>폴더째</b> 끌어다 놓습니다(눌러서 고를 수도 있음). PT·OT·병동팀, 여러 팀, 여러 날짜를 섞어도 파일 이름과 내용을 보고 알아서 나눕니다.</li>
+      <li><b>날짜 → PT / OT / 병동팀 → 팀</b>을 고릅니다. 팀 버튼을 누르면 바로 계산됩니다. 파일이 없는 팀은 버튼이 흐리게 나옵니다.</li>
+      <li><b>요약표</b>에서 치료사별 1대1 · 1대다 건수를 봅니다.</li>
+      <li>요약표 아래 <b>⚠ 경고</b>가 있으면 그 칸을 아래 시간표에서 확인합니다.</li>
+    </ol>
+
+    <h3>2. 어떤 파일을 올리나</h3>
+    <table>
+      <tr><th>세려는 것</th><th>같이 올릴 파일 (같은 날짜)</th></tr>
+      <tr><td>1층 PT</td><td>1층 팀 PT 전부 — 서로 FES를 참조합니다. 타팀 파일이 없으면 그 FES는 0이 됩니다.</td></tr>
+      <tr><td>2층 PT</td><td>2층 팀 PT 전부 + 낮병동 2팀 PT</td></tr>
+      <tr><td>낮병동 PT</td><td>2팀은 2층 팀 PT도 함께. 1팀은 대부분 자기 파일만으로 됩니다.</td></tr>
+      <tr><td>OT</td><td>그 팀 파일 하나</td></tr>
+      <tr><td>병동팀</td><td>그 병동팀 파일 하나 (2층은 엑셀, 1층은 한글 .hwp)</td></tr>
+    </table>
+    <ul>
+      <li>현재 층·팀 구성: <span id="helpGroups"></span></li>
+      <li>팀을 고르면 <b>"이 시간표가 FES로 참조하는 팀: 8팀 ✓ · 9팀 ✗ 파일 없음"</b>처럼 필요한 파일을 알려줍니다.</li>
+      <li><b>날짜는 파일 이름</b>(예: <code>2026.12.08</code>)에서 읽습니다. 시트 안 제목의 날짜와 다르면 알려줍니다.</li>
+      <li>같은 날짜·같은 팀 파일이 2개면 <b>최근에 수정한 파일</b>을 쓰고 알려줍니다.</li>
+      <li>"올린 파일 목록"을 펼쳐 <b>×</b>로 파일을 하나씩 빼거나, <b>초기화</b>로 전부 지울 수 있습니다.</li>
+    </ul>
+
+    <h3>3. 화면 보는 법</h3>
+    <h4>요약표</h4>
+    <ul>
+      <li>치료사별 <b style="color:var(--one)">1대1</b>, <b style="color:var(--grp)">1대다</b>, 합계입니다. 연차 등으로 제외된 치료사는 회색으로 나오고 비고에 이유가 적힙니다.</li>
+      <li><b>기타 N</b> — 1대1(또는 1대다) 중 N건은 치료코드를 알 수 없는 건(장비·평가 등)입니다. 이미 포함된 숫자입니다.</li>
+      <li><b>F N</b> — 1대1 중 N건은 1대1 FES(<code>이름F</code>)입니다. 이미 포함된 숫자입니다.</li>
+      <li><b>요약 복사 (TSV)</b> — 요약표를 복사해 엑셀에 바로 붙여 넣을 수 있습니다.</li>
+    </ul>
+    <h4>아래 시간표</h4>
+    <ul>
+      <li>원래 시간표와 같은 모양에, 줄마다 어떻게 셌는지 작은 표시(<code>1:1</code>, <code>1:다</code>, <code>부도</code>, <code>기타</code>, <code>평형 합산</code>)가 붙습니다.</li>
+      <li>칸 아래 <b style="color:var(--one)">왼쪽 숫자</b>가 그 칸의 1대1, <b style="color:var(--grp)">오른쪽 숫자</b>가 1대다입니다. 맨 아래 줄은 치료사별 합계입니다.</li>
+      <li>FES 칸은 <code>↳ FES8-1 (8팀 U6) → 이름, 이름 2</code>처럼 <b>어느 팀 어느 칸의 누구를 셌는지</b> 보여줍니다.</li>
+      <li>표가 넓으면 표 <b>위쪽과 아래쪽</b> 스크롤바 어느 쪽으로든 옆으로 넘길 수 있습니다.</li>
+    </ul>
+
+    <h3>4. 세는 기준 — 공통</h3>
+    <table>
+      <tr><th>표기</th><th>뜻</th></tr>
+      <tr><td>이름 앞 <code>/</code></td><td>회복기 환자. 없으면 비회복기.</td></tr>
+      <tr><td>회복기 · 취소선만</td><td>앞부도 → <b>0.5</b></td></tr>
+      <tr><td>회복기 · 회색 글씨만</td><td>뒷부도 → <b>0.5</b></td></tr>
+      <tr><td>회복기 · 회색 + 취소선</td><td>통부도 → <b>0</b></td></tr>
+      <tr><td>비회복기 · 회색 글씨</td><td>부도 → <b>0</b> (비회복기는 반부도 없음)</td></tr>
+      <tr><td>비회복기 · 취소선만</td><td>규칙에 없는 표기 → 0.5로 세고 경고</td></tr>
+      <tr><td>치료사 이름이 회색</td><td>연차 → 그 열 전체 제외</td></tr>
+      <tr><td>치료사 이름에 괄호 · 병동팀</td><td><code>(통증)</code>, <code>(8병동팀)</code>, <code>4병동팀</code> 등 → 그 열 제외. <code>(AM)</code>/<code>(PM)</code>은 반차 근무로 보고 포함.</td></tr>
+      <tr><td>빨간 글씨 등 다른 색</td><td>의미 없음. 회색인지와 취소선만 봅니다.</td></tr>
+    </table>
+    <ul>
+      <li>색과 취소선은 <b>글자 단위</b>로 읽습니다. 한 줄에 여러 명이 있어도 각자 따로 판정합니다.</li>
+      <li><code>(월수금)</code>, <code>9팀</code>, <code>-9병동팀</code>, <code>1335</code>, <code>접수</code>, <code>동작분석</code>, <code>장애평가</code> 같은 메모는 환자로 세지 않습니다.</li>
+      <li>점심 · 접수 · 건수 행은 세지 않습니다.</li>
+    </ul>
+
+    <h3>5. 세는 기준 — PT</h3>
+    <table>
+      <tr><th>표기</th><th>세는 법</th></tr>
+      <tr><td><code>이름N</code>, <code>이름G</code>, <code>이름Z</code> … (이름 뒤 알파벳)</td><td><b>1대1</b>. 두 글자(<code>이름BN</code>)면 앞 글자는 동명이인 구분, 뒤가 치료코드.</td></tr>
+      <tr><td><code>이름F</code></td><td>1대1 FES → 1대1로 세고 F로 표시</td></tr>
+      <tr><td><code>G이름</code>, <code>M이름</code>, <code>F이름</code> (이름 앞 알파벳)</td><td><b>1대다</b> 1명당 1건</td></tr>
+      <tr><td><code>FES8-1</code> (치료사 칸)</td><td><b>1대다</b>. 아래 "FES 세는 법" 참고.</td></tr>
+      <tr><td>같은 칸에 장비·평가 (<code>ESWT</code>, <code>에리고</code>, <code>신장</code> …)</td><td>1대1 "기타"</td></tr>
+      <tr><td>평형검사 (<code>족저압</code>, <code>체평형</code>)</td><td>한 칸에 환자가 몇 명이든 <b>1대1 1건</b>. 모두 부도면 0.</td></tr>
+      <tr><td>이름 아래 평가 코드만 있음 (<code>E1</code>, <code>ZE1</code>, <code>GE1</code>), 또는 이름만 있음 (<code>이름</code> + <code>(견인)</code>)</td><td>1대1 "기타"</td></tr>
+    </table>
+
+    <h4>FES 세는 법</h4>
+    <p style="margin:4px 0">치료사 칸에 <code>FES8-1</code>이 적혀 있으면, <b>8팀 시간표의 FES8-1 열</b>에서 <b>같은 시간</b> 칸을 찾아 거기 적힌 환자 수만큼 그 치료사의 1대다로 셉니다.</p>
+    <div class="demo">
+      <div class="sheet"><div class="cap">7팀 · 9:40 · 치료사 칸</div><div class="cell"><b>FES7-1</b>
+<b>FES8-1</b></div></div>
+      <div class="sheet"><div class="cap">7팀 · 9:40 · FES7-1 열</div><div class="cell">박○○
+최○○</div></div>
+      <div class="sheet"><div class="cap">8팀 · 9:40 · FES8-1 열</div><div class="cell">이○○</div></div>
+      <div class="say">→ 이 치료사의 1대다 <b>3건</b></div>
+    </div>
+    <ul>
+      <li><b>치료사 이름 아래 칸에 적힌 FES 번호만</b> 셉니다. FES 열에 환자 이름이 있어도, 그 번호를 적은 치료사 칸이 없으면 누구의 건수에도 들어가지 않습니다.</li>
+      <li>FES 열의 환자에게도 부도 규칙이 똑같이 적용됩니다(회색·취소선).</li>
+    </ul>
+    <h4>1층 PT</h4>
+    <ul>
+      <li>다른 팀 FES 환자의 이름은 <b>그 팀 시간표에만</b> 적혀 있습니다. 그래서 <b>타팀 파일이 없으면 0</b>이 됩니다.</li>
+    </ul>
+    <h4>2층 PT</h4>
+    <p style="margin:4px 0">2층은 다른 팀 FES 환자를 <b>자기 팀 FES 열에도 옮겨 적는</b> 경우가 많아, 같은 이름이 양쪽 시간표에 다 있습니다.</p>
+    <div class="demo">
+      <div class="sheet"><div class="cap">4팀 · 치료사 칸</div><div class="cell"><b>FES4-1</b>
+<b>FES5-1</b></div></div>
+      <div class="sheet"><div class="cap">4팀 · FES4-1 열</div><div class="cell">가○○
+나○○
+(FES5)</div></div>
+      <div class="sheet"><div class="cap">5팀 · FES5-1 열</div><div class="cell">나○○
+다○○</div></div>
+      <div class="say">→ 가 · 나 · 다 <b>3건</b></div>
+    </div>
+    <ul>
+      <li><b>양쪽에 다 있는 이름</b>(나○○)은 <b>한 번만</b> 셉니다.</li>
+      <li><b>한쪽에만 있는 이름</b>(가○○, 다○○)도 <b>각각 셉니다.</b> 치료사 칸에 적힌 번호의 열을 모두 보고 합칩니다.</li>
+      <li>5팀 파일을 안 올리면 4팀 시간표에 적힌 가 · 나만 세고(2건), "5팀 ✗ 파일 없음"으로 알려줍니다.</li>
+      <li><code>FES2-1</code> <code>FES2-2</code> — 낮 2팀에는 FES 열이 없어서, 낮 2팀 시간표 같은 시간 칸에서 <code>-3팀</code>(우리 팀 번호)이라고 적힌 <code>F이름</code> 환자를 셉니다.</li>
+      <li><code>FES</code> 아래 <code>4병동팀</code>은 메모로 보고 따로 세지 않습니다(그 환자는 FES 열에서 이미 셈).</li>
+    </ul>
+    <h4>낮병동 PT</h4>
+    <ul>
+      <li>2팀은 FES 열이 없고 치료사 칸에 <code>F이름</code>으로 적습니다 → <b>1대다</b> 1명당 1건. <code>F이름,F이름</code>처럼 이어 써도 한 명씩 셉니다.</li>
+      <li>치료사 칸이 <b>아닌</b> 곳에 <code>F이름 … -3팀</code>으로 적힌 환자는 2팀이 아니라 <b>3팀 치료사 건수</b>로 들어갑니다.</li>
+      <li>2팀 치료사가 다른 팀 FES를 대신 보는 칸(<code>… -3팀</code>, <code>… -6팀</code>)은 그 칸에 적힌 환자를 2팀 치료사의 1대다로 셉니다.</li>
+    </ul>
+
+    <h3>6. 세는 기준 — OT</h3>
+    <ul>
+      <li><b>전부 1대1</b>입니다. 코드(<code>S</code>, <code>VD</code>, <code>D</code>, <code>R5</code> …)는 구분하지 않고 셉니다.</li>
+      <li>단, <b>같은 칸에 <code>VT</code> 환자가 2명 이상</b>이면 그 환자들은 <b>1대다</b>입니다. 부도(0)인 환자는 인원에서 빼므로, 2명 중 1명이 부도면 남은 1명은 1대1입니다.</li>
+      <li>부도 · 반부도 규칙은 PT와 같습니다.</li>
+      <li><code>SE2</code>, <code>r-TMS</code>처럼 이름 아래 따로 적힌 코드 줄은 바로 위 환자의 코드로 봅니다(환자 아님).</li>
+      <li>다른 팀을 참조하지 않으므로 그 팀 파일만 있으면 됩니다. 층에 따른 차이는 없습니다.</li>
+    </ul>
+
+    <h3>7. 세는 기준 — 병동팀</h3>
+    <ul>
+      <li>한 시트에 PT와 OT 치료사가 같이 있습니다. 치료사 이름 아래 <b><code>PT</code>면 PT 규칙, <code>OT</code>면 OT 규칙</b>으로 셉니다.</li>
+      <li><b>치료사 이름이 없는 오른쪽 열</b>(<code>-3팀</code>처럼 다른 팀이 대신 치료하는 환자)은 병동팀 건수에 넣지 않습니다.</li>
+      <li>1층 병동팀은 <b>한글(.hwp) 파일</b>을 그대로 올립니다. 한글의 <b>형광펜</b>은 회색 글씨와 같이 뒷부도로 봅니다.</li>
+      <li><code>0835 /이름</code>처럼 시간이 이름 앞에 붙어도 환자로 읽습니다.</li>
+    </ul>
+
+    <h3>8. 경고 읽는 법</h3>
+    <table>
+      <tr><th>경고</th><th>뜻 · 할 일</th></tr>
+      <tr><td>"…" 판독 불가 — 0으로 처리</td><td>무슨 뜻인지 읽지 못한 줄. 메모면 무시, <b>환자 이름이면 1건을 직접 더해야</b> 합니다.</td></tr>
+      <tr><td>FES9-1 → 9팀 파일 없음</td><td>그 팀 PT 파일을 추가로 올리면 해결됩니다.</td></tr>
+      <tr><td>FES 환자 N명을 8팀 … 에서도 셈</td><td>같은 환자가 두 치료사에게 겹쳐 적힘. 건수는 양쪽 다 그대로이니 실제 치료한 쪽을 확인하세요.</td></tr>
+      <tr><td>번호 없는 "FES"</td><td>어느 FES 열인지 몰라 0으로 처리.</td></tr>
+      <tr><td>비회복기인데 취소선</td><td>0.5로 셌으나 규칙에 없는 표기. 확인 필요.</td></tr>
+      <tr><td>FES2-1 → … 칸을 찾지 못함</td><td>낮 2팀 시간표에서 짝이 되는 칸이 없음. 0으로 처리.</td></tr>
+    </table>
+
+    <h3>9. 설정</h3>
+    <p style="margin:4px 0">파일 상자 아래 <b>설정</b>을 펼치면 고칠 수 있습니다. 바꾸면 바로 다시 계산합니다.</p>
+    <table>
+      <tr><th>항목</th><th>설명</th></tr>
+      <tr><td>층·팀 구성</td><td>팀 버튼을 묶어 보여주는 용도. 팀이 다른 층으로 옮기면 여기서 번호만 고치면 됩니다. <b>이 브라우저에 저장</b>되고, 계산에는 영향이 없습니다.</td></tr>
+      <tr><td>1대다 접두 알파벳</td><td>이름 <b>앞</b>에 붙으면 1대다로 보는 글자(기본 G, M, F). 다른 글자가 붙어도 1대다로 세되 "기타"로 표시.</td></tr>
+      <tr><td>확정 1대1 치료코드</td><td>이름 <b>뒤</b> 치료코드(기본 N, G, M, Z, F). 다른 코드나 코드 없음은 1대1 "기타".</td></tr>
+      <tr><td>장비·평가 단어</td><td>같은 칸에 있으면 그 환자를 1대1 "기타"로 보는 단어.</td></tr>
+      <tr><td>평형검사 단어</td><td>한 칸에 여러 명이어도 1대1 1건으로 합치는 검사(기본 족저압, 체평형).</td></tr>
+      <tr><td>그 밖의 주석 단어</td><td>환자로 세지 않는 단어(접수, 외진, 동작분석 …). 환자가 아닌데 세어지는 단어가 있으면 여기에 추가.</td></tr>
+      <tr><td>OT 1대다 코드</td><td>같은 칸에 2명 이상이면 1대다가 되는 코드(기본 VT).</td></tr>
+      <tr><td>OT 치료코드 · 주석 단어</td><td>이름 뒤 글자에서 동명이인 표기와 코드를 가르는 데, 그리고 환자가 아닌 단어를 거르는 데 씁니다.</td></tr>
+      <tr><td>열 제외</td><td>치료사별 체크 = 제외. 자동 제외된 열(연차·괄호)을 포함시키거나, 특정 치료사를 빼고 볼 수 있습니다.</td></tr>
+    </table>
+    <p style="margin:4px 0;color:var(--muted)">판독 규칙(단어·코드)과 열 제외는 페이지를 새로 고치면 기본값으로 돌아갑니다. 계속 써야 하는 단어가 있으면 알려주세요.</p>
+
+    <h3>10. 안 되는 것 · 문의</h3>
+    <ul>
+      <li>토요일 시간표는 지원하지 않습니다.</li>
+      <li>한글 파일은 인터넷에서 읽기 도구를 불러옵니다. "라이브러리를 불러오지 못했습니다"가 뜨면 인터넷 연결을 확인해 주세요.</li>
+      <li>파일은 이 컴퓨터의 브라우저 안에서만 읽고, 어디에도 전송·저장하지 않습니다.</li>
+    </ul>
+    <div class="box ask">숫자가 이상하거나 오류가 나오면 <b>7팀 이경희</b>에게 잔디로 알려주세요. 날짜, PT/OT, 팀, 치료사(또는 칸), 어떻게 다른지를 적어주시면 됩니다.</div>
+    <p style="margin:10px 0 0"><button type="button" id="noticeAgain">유의사항 다시 보기</button></p>
+  </div>
+</dialog>
 
 <script src="counter.js"></script>
 <script>
@@ -526,6 +799,30 @@
     for (const th of r.therapists) if (!th.excluded) rows.push([th.name, fmt(th.one), fmt(th.group), fmt(th.one + th.group), th.oneOther ? fmt(th.oneOther) : '', th.oneFes ? fmt(th.oneFes) : '']);
     navigator.clipboard.writeText(rows.map(x => x.join('\t')).join('\n')).then(() => { $('copyBtn').textContent = '복사됨'; setTimeout(() => $('copyBtn').textContent = '요약 복사 (TSV)', 1500); });
   });
+
+  // ── 도움말 · 유의사항 ──
+  const NKEY = 'ssCounter.noticeHidden';
+  const todayKey = () => { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
+  const noticeDlg = $('noticeDlg'), helpDlg = $('helpDlg');
+  function openNotice() { $('noticeSkip').checked = false; noticeDlg.showModal(); noticeDlg.querySelector('.mbody').scrollTop = 0; $('noticeOk').focus(); }
+  $('noticeOk').addEventListener('click', () => {
+    if ($('noticeSkip').checked) { try { localStorage.setItem(NKEY, todayKey()); } catch (e) { /* 저장 불가 환경 */ } }
+    noticeDlg.close();
+  });
+  $('helpBtn').addEventListener('click', () => {
+    $('helpGroups').textContent = state.groups.filter(g => g.teams.length).map(g => `${g.name || '(이름 없음)'} = ${g.teams.map(tl).join(' · ')}`).join(' / ') || '(설정 안 됨)';
+    helpDlg.showModal(); helpDlg.querySelector('.mbody').scrollTop = 0;
+  });
+  $('helpClose').addEventListener('click', () => helpDlg.close());
+  helpDlg.addEventListener('click', e => { if (e.target === helpDlg) helpDlg.close(); }); // 바깥(배경)을 누르면 닫힘
+  $('noticeAgain').addEventListener('click', () => { helpDlg.close(); openNotice(); });
+  helpDlg.querySelectorAll('.mbody h3').forEach(h => {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = h.textContent;
+    b.addEventListener('click', () => h.scrollIntoView({ block: 'start' }));
+    $('helpToc').appendChild(b);
+  });
+  let hidden = null; try { hidden = localStorage.getItem(NKEY); } catch (e) { /* 무시 */ }
+  if (hidden !== todayKey()) openNotice();
 
   renderGroupEdit();
   function esc(s) { return String(s ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
